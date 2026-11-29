@@ -963,7 +963,7 @@ def format_dialogue(
             "空を選んだ場合は♂、蛍を選んだ場合は♀として、以下のように記載。<br>"
             "例: (♂俺 ♀私)には見えて、ティレルには見えない魔物もいる"
             "(♂みたいだ ♀みたい)…</p>"
-            "<p></p>"
+            "<p></p><hr>"
         )
 
     for row_index, row in classified_dialogue_df.iterrows():
@@ -1516,7 +1516,9 @@ def format_dialogue(
                             else "rgb(255, 255, 255)"
                         )
                         location_content = _wrap_with_base_color(
-                            "<strong>%s</strong>" % header,
+                            header
+                            if is_japanese
+                            else "<strong>%s</strong>" % header,
                             location_color,
                         )
                         html_data += """
@@ -1549,7 +1551,11 @@ def format_dialogue(
 
                 seen_dialogue_content = True
 
-                if last_row_type == "objective" and not is_korean:
+                if (
+                    last_row_type == "objective"
+                    and not is_korean
+                    and not is_japanese
+                ):
                     html_data += "<p></p>"
 
                 if pending_choice_speaker is not None:
@@ -1706,7 +1712,7 @@ def format_dialogue(
                     _remove_choice_tag()
                     opened_tags.reverse()
 
-                if last_row_type == "objective":
+                if last_row_type == "objective" and not is_japanese:
                     html_data += "<p></p>"
 
                 html_data += "<p><em>%s</em></p>" % header
@@ -1727,7 +1733,7 @@ def format_dialogue(
 
                 action_text = (
                     "<strong>%s</strong>" % text
-                    if bool(row.get("bold", False))
+                    if bool(row.get("bold", False)) and not is_japanese
                     else text
                 )
                 action_html = _wrap_with_base_color(
@@ -1857,6 +1863,9 @@ def format_dialogue(
                     and previous_content_type == "action"
                     and next_content_type != "objective"
                 ):
+                    add_spacing = False
+
+                if is_japanese and previous_content_type == "objective":
                     add_spacing = False
 
                 if output_language == "RU":

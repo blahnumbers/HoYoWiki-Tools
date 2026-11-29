@@ -1187,6 +1187,7 @@ class FormattingTests(unittest.TestCase):
             'color: rgba(235, 228, 216, 1);',
             output,
         )
+        self.assertNotIn("<strong>", output)
 
     def test_japanese_location_ruby_is_converted(self) -> None:
         header = (
@@ -2407,6 +2408,34 @@ class FormattingTests(unittest.TestCase):
 
         self.assertNotIn("<p></p>", output[:objective_start])
 
+    def test_japanese_objective_has_no_following_separator(self) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": ["Quest Objective", "", "Paimon"],
+                    "text": ["Do the thing", "", "After"],
+                }
+            ),
+            target_language = "JP",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "JP",
+            target_language = "JP",
+        )
+
+        objective_end = output.find(
+            "</table>",
+            output.find("Do the thing"),
+        )
+        dialogue_start = output.find("After")
+        between = output[objective_end:dialogue_start]
+
+        self.assertNotIn("<p></p>", between)
+
     def test_condition_between_choice_branches_is_outside_previous_table(self) -> None:
         result = quest_format.classify_dialogue(
             pd.DataFrame(
@@ -2623,6 +2652,29 @@ class FormattingTests(unittest.TestCase):
         self.assertIn("Normal action", output)
         self.assertNotIn("<strong>Normal action</strong>", output)
         self.assertNotIn("<strong>Hello</strong>", output)
+
+    def test_japanese_bold_action_rows_are_not_wrapped_in_strong(self) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": ["", "", "カーヤ"],
+                    "text": ["Bold action", "Normal action", "Hello"],
+                    "bold": [True, False, False],
+                }
+            ),
+            target_language = "JP",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "JP",
+        )
+
+        self.assertNotIn("<strong>Bold action</strong>", output)
+        self.assertIn("Bold action", output)
 
     def test_german_gender_pairs_are_converted_male_first(self) -> None:
         result = quest_format.classify_dialogue(
@@ -3081,6 +3133,13 @@ class FormattingTests(unittest.TestCase):
         )
 
         self.assertTrue(output.startswith("<p>※主人公に空、蛍"))
+
+        note_end = output.find("</p>", output.find("※主人公に空、蛍"))
+        dialogue_start = output.find("Paimon:")
+
+        between = output[note_end:dialogue_start]
+
+        self.assertIn("<p></p><hr>", between)
 
         without_note = quest_format.format_dialogue(
             result.df,
