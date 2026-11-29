@@ -963,7 +963,7 @@ def format_dialogue(
             "空を選んだ場合は♂、蛍を選んだ場合は♀として、以下のように記載。<br>"
             "例: (♂俺 ♀私)には見えて、ティレルには見えない魔物もいる"
             "(♂みたいだ ♀みたい)…</p>"
-            "<p></p><hr>"
+            "<p></p><hr><p></p>"
         )
 
     for row_index, row in classified_dialogue_df.iterrows():
@@ -1650,10 +1650,17 @@ def format_dialogue(
                                 "<strong>%s: </strong>" % header,
                                 "rgb(255, 255, 255)",
                             )
-                            html_data += """<p>%s<br>%s</p>""" % (
-                                dialogue_header,
-                                text,
-                            )
+
+                            if is_japanese:
+                                html_data += """<p>%s</p><p>%s</p>""" % (
+                                    dialogue_header,
+                                    text,
+                                )
+                            else:
+                                html_data += """<p>%s<br>%s</p>""" % (
+                                    dialogue_header,
+                                    text,
+                                )
                         case "CHS":
                             dialogue_header = _wrap_with_base_color(
                                 "<strong>%s：</strong>" % header,

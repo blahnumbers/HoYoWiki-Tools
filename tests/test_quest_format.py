@@ -2070,17 +2070,21 @@ class FormattingTests(unittest.TestCase):
             "可选对话：与阿纳斯塔西娅对话",
         )
 
-    def test_japanese_uses_the_russian_speaker_layout(self) -> None:
+    def test_japanese_uses_separate_speaker_and_phrase_paragraphs(self) -> None:
         result = quest_format.classify_dialogue(
             pd.DataFrame({"header": ["Katheryne"], "text": ["Hello"]}),
             prompt_variables = False,
             prompt_headers = False,
         )
 
-        japanese_output = quest_format.format_dialogue(result.df, "JP")
+        japanese_output = quest_format.format_dialogue(
+            result.df,
+            "JP",
+            target_language = "JP",
+        )
 
         self.assertIn(
-            "<strong>Katheryne: </strong></span><br>Hello</p>",
+            "<strong>Katheryne: </strong></span></p><p>Hello</p>",
             japanese_output,
         )
 
@@ -2125,12 +2129,13 @@ class FormattingTests(unittest.TestCase):
         output = quest_format.format_dialogue(
             result.df,
             "JP",
+            target_language = "JP",
             collapse_speakers = True,
         )
 
         self.assertIn(
             "<strong>Anastasya: </strong></span>"
-            "<br>First line.<br>Second line.</p>",
+            "</p><p>First line.<br>Second line.</p>",
             output,
         )
 
@@ -3139,7 +3144,7 @@ class FormattingTests(unittest.TestCase):
 
         between = output[note_end:dialogue_start]
 
-        self.assertIn("<p></p><hr>", between)
+        self.assertIn("<p></p><hr><p></p>", between)
 
         without_note = quest_format.format_dialogue(
             result.df,
