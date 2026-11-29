@@ -2114,7 +2114,7 @@ class FormattingTests(unittest.TestCase):
         self.assertEqual(output.count("Anastasya"), 1)
         self.assertIn("Paimon line.", output)
 
-    def test_repeating_speaker_lines_stay_merged_for_japanese(self) -> None:
+    def test_repeating_speaker_lines_use_separate_paragraphs_in_japanese(self) -> None:
         result = quest_format.classify_dialogue(
             pd.DataFrame(
                 {
@@ -2135,9 +2135,10 @@ class FormattingTests(unittest.TestCase):
 
         self.assertIn(
             "<strong>Anastasya: </strong></span>"
-            "</p><p>First line.<br>Second line.</p>",
+            "</p><p>First line.</p><p>Second line.</p>",
             output,
         )
+        self.assertEqual(output.count("Anastasya"), 1)
 
     def test_repeating_speaker_lines_stay_separate_by_default(self) -> None:
         result = quest_format.classify_dialogue(

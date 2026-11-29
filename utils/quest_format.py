@@ -125,7 +125,7 @@ COLLAPSE_SPEAKER_LANGUAGES = frozenset({"RU", "JP"})
 
 # Languages where each repeated speaker line gets its own paragraph instead of
 # a soft line break. The speaker name is still only shown on the first line.
-TALL_REPEATED_LINE_LANGUAGES = frozenset({"RU"})
+TALL_REPEATED_LINE_LANGUAGES = frozenset({"RU", "JP"})
 
 # Languages where each quest objective must precede its quest description.
 OBJECTIVE_FIRST_LANGUAGES = frozenset({"RU"})
