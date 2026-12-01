@@ -1431,6 +1431,147 @@ class FormattingTests(unittest.TestCase):
         self.assertEqual(table_depth("Nested two"), 2)
         self.assertEqual(table_depth("Outer two"), 1)
 
+    def _assert_nested_choice_group_returns_to_outer_branch(
+        self,
+        headers: list[str],
+        texts: list[str],
+    ) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame({"header": headers, "text": texts}),
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "RU",
+        )
+
+        self.assertEqual(output.count("<table>"), output.count("</table>"))
+
+        def table_depth(needle: str) -> int:
+            position = output.find(needle)
+            self.assertGreaterEqual(position, 0)
+
+            return (
+                output.count("<table>", 0, position)
+                - output.count("</table>", 0, position)
+            )
+
+        self.assertEqual(table_depth("Outer one"), 1)
+        self.assertEqual(table_depth("Variant one"), 2)
+        self.assertEqual(table_depth("Variant two"), 2)
+        self.assertEqual(table_depth("Shared reply"), 1)
+        self.assertEqual(table_depth("Outer two"), 1)
+
+    def test_nested_choice_group_is_closed_before_outer_branch_content(
+        self,
+    ) -> None:
+        self._assert_nested_choice_group_returns_to_outer_branch(
+            [
+                "Choice",
+                "1. Traveler",
+                "Paimon",
+                "1.1. Traveler",
+                "1.2. Traveler",
+                "Paimon",
+                "2. Traveler",
+            ],
+            [
+                "",
+                "Outer one",
+                "Outer reply",
+                "Variant one",
+                "Variant two",
+                "Shared reply",
+                "Outer two",
+            ],
+        )
+
+    def test_nested_choice_group_before_a_blank_returns_to_outer_branch(
+        self,
+    ) -> None:
+        self._assert_nested_choice_group_returns_to_outer_branch(
+            [
+                "Choice",
+                "1. Traveler",
+                "Paimon",
+                "1.1. Traveler",
+                "1.2. Traveler",
+                "",
+                "Paimon",
+                "2. Traveler",
+            ],
+            [
+                "",
+                "Outer one",
+                "Outer reply",
+                "Variant one",
+                "Variant two",
+                "",
+                "Shared reply",
+                "Outer two",
+            ],
+        )
+
+    def test_nested_choice_replies_stay_inside_their_branch(self) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": [
+                        "Choice",
+                        "1. Traveler",
+                        "Paimon",
+                        "Choice",
+                        "1.1. Traveler",
+                        "Paimon",
+                        "1.2. Traveler",
+                        "Paimon",
+                        "2. Traveler",
+                        "Paimon",
+                    ],
+                    "text": [
+                        "",
+                        "Outer one",
+                        "Outer reply",
+                        "",
+                        "Nested one",
+                        "Nested reply one",
+                        "Nested two",
+                        "Nested reply two",
+                        "Outer two",
+                        "Outer reply two",
+                    ],
+                }
+            ),
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "RU",
+        )
+
+        self.assertEqual(output.count("<table>"), output.count("</table>"))
+
+        def table_depth(needle: str) -> int:
+            position = output.find(needle)
+            self.assertGreaterEqual(position, 0)
+
+            return (
+                output.count("<table>", 0, position)
+                - output.count("</table>", 0, position)
+            )
+
+        self.assertEqual(table_depth("Nested one"), 2)
+        self.assertEqual(table_depth("Nested reply one"), 2)
+        self.assertEqual(table_depth("Nested two"), 2)
+        self.assertEqual(table_depth("Nested reply two"), 2)
+        self.assertEqual(table_depth("Outer two"), 1)
+
     def test_russian_nested_choices_inside_a_conditional_block(self) -> None:
         result = quest_format.classify_dialogue(
             pd.DataFrame(

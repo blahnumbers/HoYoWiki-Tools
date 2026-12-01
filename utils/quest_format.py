@@ -917,6 +917,7 @@ def format_dialogue(
     current_optional_block = ""
     optional_block_open = False
     choice_depth_stack: list[int] = []
+    choice_group_stack: list[bool] = []
 
     def _pop_opened_tag() -> str:
         """Pop an open table tag and keep the choice-depth stack in sync."""
@@ -925,6 +926,9 @@ def format_dialogue(
 
         if tag == "choice_branch" and choice_depth_stack:
             choice_depth_stack.pop()
+
+            if choice_group_stack:
+                choice_group_stack.pop()
 
         return tag
 
@@ -938,6 +942,9 @@ def format_dialogue(
 
         if choice_depth_stack:
             choice_depth_stack.pop()
+
+        if choice_group_stack:
+            choice_group_stack.pop()
 
     def _close_choice_table() -> bool:
         """Close the innermost choice table, if it is still the open table."""
@@ -1019,6 +1026,23 @@ def format_dialogue(
 
         if note_lookahead_index < len(classified_dialogue_df):
             next_note_target_type = classified_dialogue_df.at[note_lookahead_index, "type"]
+
+        if (
+            uses_depth_choices
+            and len(choice_depth_stack) > 1
+            and choice_group_stack
+            and choice_group_stack[-1]
+            and row["type"]
+            not in {"choice_branch", "choice_flag", "blank", "missing"}
+            and _close_choice_table()
+        ):
+            while (
+                len(choice_depth_stack) > 1
+                and choice_group_stack
+                and choice_group_stack[-1]
+            ):
+                if not _close_choice_table():
+                    break
 
         jp_choice_closed = False
 
@@ -1430,6 +1454,24 @@ def format_dialogue(
                     ):
                         pass
 
+                    previous_depth = 0
+
+                    if row_index > 0:
+                        try:
+                            previous_depth = int(
+                                classified_dialogue_df.at[
+                                    row_index - 1, "choice_depth"
+                                ]
+                                or 0
+                            )
+                        except (TypeError, ValueError):
+                            previous_depth = 0
+
+                    is_sibling_group = (
+                        last_row_type == "choice_branch"
+                        and previous_depth == depth
+                    )
+
                     html_data = _ensure_nested_table_gap(
                         html_data, opened_tags
                     )
@@ -1443,6 +1485,7 @@ def format_dialogue(
 
                     opened_tags.append("choice_branch")
                     choice_depth_stack.append(depth)
+                    choice_group_stack.append(is_sibling_group)
                     pending_choice_speaker = header
                     continue
 
@@ -1822,7 +1865,23 @@ def format_dialogue(
                     and next_content_type
                     not in {"choice_branch", "choice_flag"}
                 ):
-                    while choice_depth_stack and _close_choice_table():
+                    # A blank line after a group of sibling nested choices only
+                    # ends that group; content still belongs to the enclosing
+                    # branch.
+                    target_depth = (
+                        1
+                        if (
+                            len(choice_depth_stack) > 1
+                            and choice_group_stack
+                            and choice_group_stack[-1]
+                        )
+                        else 0
+                    )
+
+                    while (
+                        len(choice_depth_stack) > target_depth
+                        and _close_choice_table()
+                    ):
                         pass
 
                 if opened_tags and next_row_type != "choice_flag":
