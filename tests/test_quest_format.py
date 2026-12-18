@@ -751,8 +751,394 @@ class FormattingTests(unittest.TestCase):
         self.assertEqual(quest_format.markup_preset_for("JP"), "RU")
         self.assertEqual(quest_format.markup_preset_for("CHS"), "CHS")
         self.assertEqual(quest_format.markup_preset_for("KR"), "KR")
+        self.assertEqual(quest_format.markup_preset_for("ID"), "ID")
         self.assertEqual(quest_format.markup_preset_for("EN"), "EN")
         self.assertEqual(quest_format.markup_preset_for("DE"), "EN")
+
+    def test_indonesian_description_and_objective_use_yellow_labels_and_white_text(
+        self,
+    ) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": [
+                        "Quest Description",
+                        "Quest Objective",
+                        "Paimon",
+                    ],
+                    "text": ["Desc text", "Objective text", "Hello"],
+                }
+            ),
+            field_label_map = {
+                "Quest Description": "Deskripsi Quest",
+                "Quest Objective": "Tujuan Quest",
+            },
+            target_language = "ID",
+            prompt_variables = False,
+            prompt_headers = True,
+        )
+
+        quest_format.apply_translations(result.df, {}, result.defaults)
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "ID",
+            target_language = "ID",
+        )
+
+        self.assertIn(
+            '<span style="color: rgba(255, 214, 128, 1);">'
+            "<strong>Deskripsi Quest: </strong></span>"
+            '<span style="color: rgb(255, 255, 255);">Desc text</span>',
+            output,
+        )
+        self.assertIn(
+            '<span style="color: rgba(255, 214, 128, 1);">'
+            "<strong>Tujuan Quest: </strong></span>"
+            '<span style="color: rgb(255, 255, 255);">Objective text</span>',
+            output,
+        )
+
+    def test_indonesian_location_is_yellow_with_divider_only_before_changes(
+        self,
+    ) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": [
+                        "Somewhere, Snezhnaya",
+                        "Paimon",
+                        "Elsewhere, Snezhnaya",
+                    ],
+                    "text": ["", "Hello", ""],
+                }
+            ),
+            location_keys = {
+                "Somewhere, Snezhnaya",
+                "Elsewhere, Snezhnaya",
+            },
+            target_language = "ID",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "ID",
+            target_language = "ID",
+        )
+
+        first_location = (
+            '<p><span style="color: rgba(255, 214, 128, 1);">'
+            "<strong>Somewhere, Snezhnaya</strong></span></p>"
+        )
+        second_location = (
+            '<p><span style="color: rgba(255, 214, 128, 1);">'
+            "<strong>Elsewhere, Snezhnaya</strong></span></p>"
+        )
+
+        first_position = output.find(first_location)
+
+        self.assertGreaterEqual(first_position, 0)
+        self.assertLess(first_position, output.find("<hr>"))
+        self.assertIn(second_location, output)
+        self.assertEqual(output.count("<hr>"), 1)
+        self.assertIn("<hr><p></p>\n                        " + second_location, output)
+
+    def test_indonesian_dialogue_speakers_are_white_bold(self) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": ["Paimon", "Traveler", "Pengembara"],
+                    "text": ["Regular line", "Traveler line", "Localized line"],
+                }
+            ),
+            target_language = "ID",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "ID",
+            target_language = "ID",
+            traveler_name = "Pengembara",
+        )
+
+        self.assertIn(
+            '<p><span style="color: rgb(255, 255, 255);">'
+            "<strong>Paimon: </strong></span>Regular line</p>",
+            output,
+        )
+        self.assertIn(
+            '<p><span style="color: rgb(255, 255, 255);">'
+            "<strong>Traveler: </strong></span>"
+            '<span style="color: rgb(255, 255, 255);">Traveler line</span></p>',
+            output,
+        )
+        self.assertIn(
+            '<p><span style="color: rgb(255, 255, 255);">'
+            "<strong>Pengembara: </strong></span>"
+            '<span style="color: rgb(255, 255, 255);">Localized line</span></p>',
+            output,
+        )
+
+    def test_indonesian_speakerless_narration_is_bold_white_inside_a_table(
+        self,
+    ) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": ["", "Paimon"],
+                    "text": ["Menu narration", "Hello"],
+                }
+            ),
+            target_language = "ID",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "ID",
+            target_language = "ID",
+        )
+
+        narration = (
+            '<p><span style="color: rgb(255, 255, 255);">'
+            "<strong>Menu narration</strong></span></p>"
+        )
+        position = output.find(narration)
+
+        self.assertGreater(position, output.find("<table>"))
+        self.assertLess(position, output.find("</table>"))
+
+    def test_indonesian_annotations_are_white_italic_and_obtain_is_yellow_italic(
+        self,
+    ) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": [
+                        "(Flashback starts)",
+                        '(Obtain "Blue Key")',
+                        '(Submit "Blue Key")',
+                        "(If condition)",
+                    ],
+                    "text": ["", "", "", ""],
+                }
+            ),
+            field_label_map = {"Obtain": "Dapatkan"},
+            material_map = {"Blue Key": "Kunci Biru"},
+            target_language = "ID",
+            prompt_variables = False,
+            prompt_headers = True,
+        )
+
+        quest_format.apply_translations(result.df, {}, result.defaults)
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "ID",
+            target_language = "ID",
+        )
+
+        self.assertIn(
+            '<p><em><span style="color: rgb(255, 255, 255);">'
+            "(Flashback starts)</span></em></p>",
+            output,
+        )
+        self.assertIn(
+            '<p><em><span style="color: rgba(255, 214, 128, 1);">'
+            '(Dapatkan "Kunci Biru")</span></em></p>',
+            output,
+        )
+        self.assertIn(
+            '<p><em><span style="color: rgb(255, 255, 255);">'
+            '(Submit "Blue Key")</span></em></p>',
+            output,
+        )
+        self.assertIn(
+            '<p><em><span style="color: rgb(255, 255, 255);">'
+            "(If condition)</span></em></p>",
+            output,
+        )
+
+    def test_indonesian_optional_label_is_white_bold_italic_inside_table(
+        self,
+    ) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": [
+                        "Optional Dialogue: Talk to X",
+                        "Paimon",
+                        '(Obtain "Blue Key")',
+                    ],
+                    "text": ["", "Hello", ""],
+                }
+            ),
+            target_language = "ID",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "ID",
+            target_language = "ID",
+        )
+
+        label = (
+            '<p><span style="color: rgb(255, 255, 255);">'
+            "<strong><em>Optional Dialogue: Talk to X</em></strong></span></p>"
+        )
+        position = output.find(label)
+
+        self.assertGreater(position, output.find("<table>"))
+        self.assertLess(position, output.find("</table>"))
+        self.assertIn(
+            '<p><em><span style="color: rgba(255, 214, 128, 1);">'
+            '(Obtain "Blue Key")</span></em></p>',
+            output,
+        )
+
+    def test_indonesian_choices_share_an_outer_table_with_nested_choices(
+        self,
+    ) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": [
+                        "Choice",
+                        "1. Traveler",
+                        "Tadhla",
+                        "1.1. Traveler",
+                        "1.2. Traveler",
+                        "Paimon",
+                        "2. Traveler",
+                        "Tadhla",
+                    ],
+                    "text": [
+                        "",
+                        "Choice one",
+                        "Reply one",
+                        "Sub one",
+                        "Sub two",
+                        "Shared reply",
+                        "Choice two",
+                        "Reply two",
+                    ],
+                }
+            ),
+            target_language = "ID",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "ID",
+            target_language = "ID",
+        )
+
+        self.assertEqual(output.count("<table>"), 2)
+        self.assertEqual(output.count("</table>"), 2)
+        self.assertEqual(output.count("<tr>"), 4)
+
+        def table_depth(needle: str) -> int:
+            position = output.find(needle)
+            self.assertGreaterEqual(position, 0)
+
+            return (
+                output.count("<table>", 0, position)
+                - output.count("</table>", 0, position)
+            )
+
+        self.assertEqual(table_depth("Choice one"), 1)
+        self.assertEqual(table_depth("Reply one"), 1)
+        self.assertEqual(table_depth("Sub one"), 2)
+        self.assertEqual(table_depth("Sub two"), 2)
+        self.assertEqual(table_depth("Shared reply"), 1)
+        self.assertEqual(table_depth("Choice two"), 1)
+        self.assertEqual(table_depth("Reply two"), 1)
+        self.assertIn(
+            '<p><span style="color: rgb(255, 255, 255);">'
+            "<strong>Traveler: </strong></span>"
+            '<span style="color: rgb(255, 255, 255);">Choice one</span></p>',
+            output,
+        )
+        self.assertIn(
+            '<p><span style="color: rgb(255, 255, 255);">'
+            "<strong>Tadhla: </strong></span>Reply one</p>",
+            output,
+        )
+
+    def test_indonesian_single_level_choices_share_one_table(self) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": [
+                        "Choice",
+                        "1. Traveler",
+                        "Tadhla",
+                        "2. Traveler",
+                        "Tadhla",
+                    ],
+                    "text": [
+                        "",
+                        "One",
+                        "Reply one",
+                        "Two",
+                        "Reply two",
+                    ],
+                }
+            ),
+            target_language = "ID",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "ID",
+            target_language = "ID",
+        )
+
+        self.assertEqual(output.count("<table>"), 1)
+        self.assertEqual(output.count("<tr>"), 2)
+        self.assertIn("One", output)
+        self.assertIn("Two", output)
+
+    def test_indonesian_objective_output_uses_yellow_label_and_white_text(
+        self,
+    ) -> None:
+        output = quest_format.format_objective(
+            pd.DataFrame(
+                {
+                    "header": ["Quest Description", "1", "2"],
+                    "text": ["Desc", "First objective", "Second objective"],
+                }
+            ),
+            target_language = "ID",
+        )
+
+        self.assertIn(
+            '<span style="color: rgba(255, 214, 128, 1);">'
+            "<strong>Quest Description: </strong></span>"
+            '<span style="color: rgb(255, 255, 255);">Desc</span>',
+            output,
+        )
+        self.assertIn(
+            '<li><p><span style="color: rgb(255, 255, 255);">'
+            "First objective</span></p></li>",
+            output,
+        )
+        self.assertIn(
+            '<li><p><span style="color: rgb(255, 255, 255);">'
+            "Second objective</span></p></li>",
+            output,
+        )
 
     def test_chinese_dialogue_uses_fullwidth_colon_and_bold_speaker(self) -> None:
         result = quest_format.classify_dialogue(

@@ -120,6 +120,10 @@ KR_BASE_COLOR = "rgba(255, 255, 255, 0.45)"
 KR_WHITE = "rgb(255, 255, 255)"
 KR_YELLOW = "rgba(255, 214, 128, 1)"
 
+# Indonesian quest formatting palette.
+ID_YELLOW = "rgba(255, 214, 128, 1)"
+ID_WHITE = "rgb(255, 255, 255)"
+
 # Languages where consecutive lines from the same speaker are merged by default.
 COLLAPSE_SPEAKER_LANGUAGES = frozenset({"RU", "JP"})
 
@@ -224,6 +228,7 @@ def classify_dialogue(
     df = _prepare_frame(dialogue_df)
     df["choice_depth"] = 0
     df["condition"] = False
+    df["material_condition"] = ""
     has_gendered_content = any(
         "{M#" in str(value) or "{F#" in str(value)
         for column in ("header", "text")
@@ -394,6 +399,10 @@ def classify_dialogue(
                 normalize_name(raw_header)
             )
             df.at[row_index, "header"] = normalized_header
+            material_match = MATERIAL_CONDITION_RE.match(normalized_header)
+            df.at[row_index, "material_condition"] = (
+                material_match.group(1) if material_match else ""
+            )
             df.at[row_index, "condition"] = bool(
                 CONDITIONAL_HEADER_RE.match(
                     _strip_condition_parens(normalized_header)
@@ -571,6 +580,14 @@ def _description_table(
                 "<strong>%s: </strong>%s" % (header, text),
                 "rgb(255, 255, 255)",
             )
+        case "ID":
+            content = (
+                _wrap_with_base_color(
+                    "<strong>%s: </strong>" % header,
+                    ID_YELLOW,
+                )
+                + _wrap_with_base_color(text, ID_WHITE)
+            )
         case _:
             content = "<strong>%s: </strong>%s" % (header, text)
 
@@ -670,6 +687,9 @@ def format_objective(
 
             description_html += _description_table(label, text, preset)
         else:
+            if preset == "ID":
+                text = _wrap_with_base_color(text, ID_WHITE)
+
             objective_entries.append((_objective_key_parts(header), text))
 
     nodes: list[dict[str, object]] = []
@@ -713,6 +733,9 @@ def markup_preset_for(language: str | None) -> str:
 
     if language == "KR":
         return "KR"
+
+    if language == "ID":
+        return "ID"
 
     return "RU" if language in {"RU", "JP"} else "EN"
 
@@ -823,6 +846,29 @@ def _append_blank_paragraph(html_data: str) -> str:
     return html_data + "<p></p>"
 
 
+def _indonesian_dialogue_content(
+    header: str,
+    text: str,
+    traveler_name: str | None = None,
+) -> str:
+    """Render an Indonesian speaker line with a bold white speaker name."""
+
+    dialogue_header = _wrap_with_base_color(
+        "<strong>%s: </strong>" % header,
+        ID_WHITE,
+    )
+    normalized_header = normalize_name(header).casefold()
+    is_traveler = normalized_header == "traveler" or bool(
+        traveler_name
+        and normalized_header == normalize_name(traveler_name).casefold()
+    )
+
+    if is_traveler:
+        text = _wrap_with_base_color(text, ID_WHITE)
+
+    return dialogue_header + text
+
+
 def _ensure_nested_table_gap(
     html_data: str,
     opened_tags: list[str],
@@ -856,6 +902,8 @@ def format_dialogue(
         language_preset = "CHS"
     elif preset == "KR":
         language_preset = "KR"
+    elif preset == "ID":
+        language_preset = "ID"
     elif preset in {"RU", "JP"}:
         language_preset = "RU"
     else:
@@ -874,6 +922,7 @@ def format_dialogue(
 
     is_japanese = target_language == "JP"
     is_korean = target_language == "KR"
+    is_indonesian = output_language == "ID"
 
     # RU always uses depth-aware choice nesting. Other languages keep their
     # existing choice layout unless the file actually contains nested choices,
@@ -894,10 +943,14 @@ def format_dialogue(
             ).any()
         )
 
-    uses_depth_choices = output_language == "RU" or (
-        output_language != "JP"
-        and not is_japanese
-        and has_nested_choices
+    uses_depth_choices = (
+        output_language == "RU"
+        or is_indonesian
+        or (
+            output_language != "JP"
+            and not is_japanese
+            and has_nested_choices
+        )
     )
 
     kr_meta_table_open = False
@@ -1295,6 +1348,25 @@ def format_dialogue(
                             </tbody>
                         </table>
                         """ % objective_content
+                    case "ID":
+                        objective_content = (
+                            _wrap_with_base_color(
+                                "<strong>%s: </strong>" % header,
+                                ID_YELLOW,
+                            )
+                            + _wrap_with_base_color(text, ID_WHITE)
+                        )
+                        html_data += """
+                        <table>
+                            <tbody>
+                                <tr>
+                                    <td colspan="1" rowspan="1">
+                                        <p>%s</p>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        """ % objective_content
                     case "KR":
                         if not kr_meta_table_open:
                             html_data += """
@@ -1345,6 +1417,14 @@ def format_dialogue(
                                 <td colspan="1" rowspan="1">
                                     <p><span style="color: %s;"><strong>%s</strong></span></p>
                     """ % (KR_YELLOW, optional_header)
+                elif language_preset == "ID":
+                    html_data += """
+                    <table>
+                        <tbody>
+                            <tr>
+                                <td colspan="1" rowspan="1">
+                                    <p><span style="color: %s;"><strong><em>%s</em></strong></span></p>
+                    """ % (ID_WHITE, optional_header)
                 else:
                     html_data += """
                     <p>%s</p>
@@ -1438,6 +1518,12 @@ def format_dialogue(
                             "%s: %s" % (header, text),
                             "rgb(255, 255, 255)",
                         )
+                    case "ID":
+                        choice_content = _indonesian_dialogue_content(
+                            header,
+                            text,
+                            traveler_name,
+                        )
                     case _:
                         choice_content = _wrap_with_base_color(
                             "<strong>%s: </strong>%s" % (header, text),
@@ -1447,12 +1533,20 @@ def format_dialogue(
                 if uses_depth_choices:
                     depth = int(row.get("choice_depth", 1) or 1)
 
-                    while (
-                        choice_depth_stack
-                        and choice_depth_stack[-1] >= depth
-                        and _close_choice_table()
-                    ):
-                        pass
+                    if is_indonesian:
+                        while (
+                            choice_depth_stack
+                            and choice_depth_stack[-1] > depth
+                            and _close_choice_table()
+                        ):
+                            pass
+                    else:
+                        while (
+                            choice_depth_stack
+                            and choice_depth_stack[-1] >= depth
+                            and _close_choice_table()
+                        ):
+                            pass
 
                     previous_depth = 0
 
@@ -1471,6 +1565,27 @@ def format_dialogue(
                         last_row_type == "choice_branch"
                         and previous_depth == depth
                     )
+
+                    if (
+                        is_indonesian
+                        and choice_depth_stack
+                        and choice_depth_stack[-1] == depth
+                    ):
+                        # Indonesian choices at the same depth share one
+                        # table; each option is another row in that table.
+                        html_data += """
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td colspan="1" rowspan="1">
+                                        <p>%s</p>
+                        """ % choice_content
+
+                        if choice_group_stack:
+                            choice_group_stack[-1] = is_sibling_group
+
+                        pending_choice_speaker = header
+                        continue
 
                     html_data = _ensure_nested_table_gap(
                         html_data, opened_tags
@@ -1579,6 +1694,14 @@ def format_dialogue(
                         html_data += """
                         <p><span style="color: rgb(236, 229, 216);">%s</span></p>
                         """ % header
+                    case "ID":
+                        location_content = _wrap_with_base_color(
+                            "<strong>%s</strong>" % header,
+                            ID_YELLOW,
+                        )
+                        html_data += """
+                        <p>%s</p>
+                        """ % location_content
             case "dialogue":
                 if pending_optional_header is not None:
                     if output_language == "RU":
@@ -1735,6 +1858,12 @@ def format_dialogue(
                                 '<p>%s <span style="color: %s;">%s</span></p>'
                                 % (dialogue_header, text_color, text)
                             )
+                        case "ID":
+                            html_data += "<p>%s</p>" % _indonesian_dialogue_content(
+                                header,
+                                text,
+                                traveler_name,
+                            )
             case "sub_mission":
                 is_condition_note = bool(row.get("condition", False))
 
@@ -1765,7 +1894,26 @@ def format_dialogue(
                 if last_row_type == "objective" and not is_japanese:
                     html_data += "<p></p>"
 
-                html_data += "<p><em>%s</em></p>" % header
+                if language_preset == "ID":
+                    material_kind = str(row.get("material_condition") or "")
+
+                    if not material_kind:
+                        material_match = MATERIAL_CONDITION_RE.match(
+                            str(row["header"]).strip()
+                        )
+                        material_kind = (
+                            material_match.group(1) if material_match else ""
+                        )
+
+                    annotation_color = (
+                        ID_YELLOW if material_kind == "Obtain" else ID_WHITE
+                    )
+                    html_data += (
+                        '<p><em><span style="color: %s;">%s</span></em></p>'
+                        % (annotation_color, header)
+                    )
+                else:
+                    html_data += "<p><em>%s</em></p>" % header
             case "action":
                 if pending_optional_header is not None:
                     if output_language == "RU":
@@ -1783,7 +1931,10 @@ def format_dialogue(
 
                 action_text = (
                     "<strong>%s</strong>" % text
-                    if bool(row.get("bold", False)) and not is_japanese
+                    if (
+                        language_preset == "ID"
+                        or bool(row.get("bold", False)) and not is_japanese
+                    )
                     else text
                 )
                 action_html = _wrap_with_base_color(
