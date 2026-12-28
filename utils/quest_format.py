@@ -229,6 +229,7 @@ def classify_dialogue(
     df["choice_depth"] = 0
     df["condition"] = False
     df["material_condition"] = ""
+    df["parenthetical"] = False
     has_gendered_content = any(
         "{M#" in str(value) or "{F#" in str(value)
         for column in ("header", "text")
@@ -402,6 +403,9 @@ def classify_dialogue(
             material_match = MATERIAL_CONDITION_RE.match(normalized_header)
             df.at[row_index, "material_condition"] = (
                 material_match.group(1) if material_match else ""
+            )
+            df.at[row_index, "parenthetical"] = _is_parenthetical_header(
+                normalized_header
             )
             df.at[row_index, "condition"] = bool(
                 CONDITIONAL_HEADER_RE.match(
@@ -846,6 +850,43 @@ def _append_blank_paragraph(html_data: str) -> str:
     return html_data + "<p></p>"
 
 
+def _material_condition_kind(row: pd.Series) -> str:
+    """Return ``Obtain``/``Submit`` for material conditions, if any."""
+
+    kind = str(row.get("material_condition") or "")
+
+    if kind:
+        return kind
+
+    match = MATERIAL_CONDITION_RE.match(str(row.get("header", "")).strip())
+    return match.group(1) if match else ""
+
+
+def _is_parenthetical_header(header: str) -> bool:
+    text = str(header).strip()
+    return text.startswith(("(", "（")) and text.endswith((")", "）"))
+
+
+def _is_parenthetical_row(row: pd.Series) -> bool:
+    value = row.get("parenthetical")
+
+    if value is not None and not pd.isna(value):
+        return bool(value)
+
+    return _is_parenthetical_header(str(row.get("header", "")))
+
+
+def _is_condition_row(row: pd.Series, has_condition_column: bool) -> bool:
+    if has_condition_column:
+        return bool(row.get("condition", False))
+
+    return bool(
+        CONDITIONAL_HEADER_RE.match(
+            _strip_condition_parens(str(row.get("header", "")))
+        )
+    )
+
+
 def _indonesian_dialogue_content(
     header: str,
     text: str,
@@ -923,6 +964,7 @@ def format_dialogue(
     is_japanese = target_language == "JP"
     is_korean = target_language == "KR"
     is_indonesian = output_language == "ID"
+    has_condition_column = "condition" in classified_dialogue_df.columns
 
     # RU always uses depth-aware choice nesting. Other languages keep their
     # existing choice layout unless the file actually contains nested choices,
@@ -1303,6 +1345,9 @@ def format_dialogue(
                 else:
                     html_data += _description_table(header, text, language_preset)
             case "objective":
+                if output_language == "RU" and html_data.strip():
+                    html_data = _append_blank_paragraph(html_data)
+
                 match language_preset:
                     case "EN":
                         html_data += """
@@ -1381,6 +1426,13 @@ def format_dialogue(
                             header,
                             text,
                         )
+
+                if (
+                    output_language == "RU"
+                    and next_content_type
+                    not in {None, "blank", "missing", "description"}
+                ):
+                    html_data += "<p></p>"
             case "missing":
                 continue
             case "addopt":
@@ -1721,6 +1773,7 @@ def format_dialogue(
                     last_row_type == "objective"
                     and not is_korean
                     and not is_japanese
+                    and output_language != "RU"
                 ):
                     html_data += "<p></p>"
 
@@ -1891,20 +1944,16 @@ def format_dialogue(
                     _remove_choice_tag()
                     opened_tags.reverse()
 
-                if last_row_type == "objective" and not is_japanese:
+                if (
+                    last_row_type == "objective"
+                    and not is_japanese
+                    and output_language != "RU"
+                ):
                     html_data += "<p></p>"
 
+                material_kind = _material_condition_kind(row)
+
                 if language_preset == "ID":
-                    material_kind = str(row.get("material_condition") or "")
-
-                    if not material_kind:
-                        material_match = MATERIAL_CONDITION_RE.match(
-                            str(row["header"]).strip()
-                        )
-                        material_kind = (
-                            material_match.group(1) if material_match else ""
-                        )
-
                     annotation_color = (
                         ID_YELLOW if material_kind == "Obtain" else ID_WHITE
                     )
@@ -1912,6 +1961,14 @@ def format_dialogue(
                         '<p><em><span style="color: %s;">%s</span></em></p>'
                         % (annotation_color, header)
                     )
+                elif output_language == "RU":
+                    if is_condition_note or material_kind:
+                        html_data += "<p>%s</p>" % header
+                    else:
+                        html_data += "<p><em>%s</em></p>" % header
+
+                        if _is_parenthetical_row(row):
+                            html_data += "<p></p>"
                 else:
                     html_data += "<p><em>%s</em></p>" % header
             case "action":
@@ -1970,14 +2027,22 @@ def format_dialogue(
                                     <p>%s</p>
                     """ % action_html
                     else:
+                        action_gap = (
+                            ""
+                            if (
+                                output_language == "RU"
+                                and previous_content_type == "objective"
+                            )
+                            else "<p></p>"
+                        )
                         html_data += """
-                    <p></p>
+                    %s
                     <table>
                         <tbody>
                             <tr>
                                 <td colspan="1" rowspan="1">
                                     <p>%s</p>
-                    """ % action_html
+                    """ % (action_gap, action_html)
 
                     opened_tags.append("action")
 
@@ -2009,6 +2074,10 @@ def format_dialogue(
                     and next_content_type == "choice_branch"
                 ):
                     continue
+
+                had_top_level_choice = bool(opened_tags) and all(
+                    tag == "choice_branch" for tag in opened_tags
+                )
 
                 if (
                     uses_depth_choices
@@ -2092,11 +2161,41 @@ def format_dialogue(
                     ):
                         add_spacing = False
 
+                    if previous_content_type == "objective":
+                        add_spacing = False
+
                     if (
-                        previous_content_type == "objective"
-                        and next_content_type == "objective"
+                        not opened_tags
+                        and previous_content_type == "dialogue"
+                        and next_content_type in {"choice_flag", "choice_branch"}
                     ):
                         add_spacing = False
+
+                    if (
+                        not opened_tags
+                        and next_content_type == "dialogue"
+                        and (
+                            previous_content_type == "choice_branch"
+                            or had_top_level_choice
+                        )
+                    ):
+                        add_spacing = False
+
+                    if (
+                        lookbehind_index >= 0
+                        and previous_content_type == "sub_mission"
+                    ):
+                        previous_row = classified_dialogue_df.iloc[lookbehind_index]
+
+                        if (
+                            not _is_condition_row(
+                                previous_row,
+                                has_condition_column,
+                            )
+                            and not _material_condition_kind(previous_row)
+                            and _is_parenthetical_row(previous_row)
+                        ):
+                            add_spacing = False
 
                 if add_spacing:
                     html_data += "<p></p>"

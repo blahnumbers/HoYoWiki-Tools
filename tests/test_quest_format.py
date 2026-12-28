@@ -1376,7 +1376,7 @@ class FormattingTests(unittest.TestCase):
         ]
         self.assertNotIn("<p></p>", segment)
 
-    def test_russian_removes_blank_between_consecutive_objectives(self) -> None:
+    def test_russian_keeps_one_blank_between_consecutive_objectives(self) -> None:
         result = quest_format.classify_dialogue(
             pd.DataFrame(
                 {
@@ -1408,7 +1408,220 @@ class FormattingTests(unittest.TestCase):
             output.find("First objective"):
             output.find("Second objective")
         ]
-        self.assertNotIn("<p></p>", segment)
+        self.assertEqual(segment.count("<p></p>"), 1)
+
+    def test_russian_parenthetical_annotations_get_one_blank_after_them(
+        self,
+    ) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": [
+                        "Paimon",
+                        "(Catch up to the thief)",
+                        "???",
+                        "(Interact with the thief)",
+                        "",
+                        "???",
+                    ],
+                    "text": ["Before", "", "Seriously?!", "", "", "Hehe"],
+                }
+            ),
+            target_language = "RU",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "RU",
+        )
+
+        for annotation, reply in (
+            ("(Catch up to the thief)", "Seriously?!"),
+            ("(Interact with the thief)", "Hehe"),
+        ):
+            segment = output[
+                output.find(annotation):
+                output.find(reply)
+            ]
+            self.assertEqual(segment.count("<p></p>"), 1)
+
+    def test_russian_conditions_lose_italics_but_annotations_keep_them(
+        self,
+    ) -> None:
+        headers = [
+            "(If condition)",
+            "(When something)",
+            "(While something)",
+            '(Obtain "Blue Key")',
+            '(Submit "Blue Key")',
+            "(Catch up to the thief)",
+            "Paimon",
+        ]
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": headers,
+                    "text": ["", "", "", "", "", "", "Hello"],
+                }
+            ),
+            target_language = "RU",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "RU",
+        )
+
+        for header in headers[:5]:
+            self.assertIn("<p>%s</p>" % header, output)
+            self.assertNotIn("<em>%s</em>" % header, output)
+
+        self.assertIn("<p><em>(Catch up to the thief)</em></p>", output)
+
+    def test_russian_quest_objective_gets_a_blank_before_and_after(self) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": [
+                        "Paimon",
+                        "Quest Objective",
+                        "Paimon",
+                    ],
+                    "text": ["Before", "Find the thing", "After"],
+                }
+            ),
+            target_language = "RU",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "RU",
+        )
+
+        before = output[output.find("Before"):output.find("Find the thing")]
+        after = output[output.find("Find the thing"):output.find("After")]
+
+        self.assertIn("<p></p>", before)
+        self.assertIn("<p></p>", after)
+
+    def test_russian_objective_before_description_has_no_blank_after_it(
+        self,
+    ) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": [
+                        "Paimon",
+                        "Quest Description",
+                        "Quest Objective",
+                        "Paimon",
+                    ],
+                    "text": ["Before", "Describe it", "Find the thing", "After"],
+                }
+            ),
+            target_language = "RU",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "RU",
+        )
+
+        before = output[output.find("Before"):output.find("Find the thing")]
+        between = output[
+            output.find("Find the thing"):
+            output.find("Describe it")
+        ]
+
+        self.assertIn("<p></p>", before)
+        self.assertNotIn("<p></p>", between)
+
+    def test_russian_mid_dialogue_choice_has_no_blanks_around_it(self) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": [
+                        "Khedive",
+                        "",
+                        "Choice",
+                        "1. Traveler",
+                        "2. Traveler",
+                        "",
+                        "Khedive",
+                    ],
+                    "text": [
+                        "Unfortunately, I",
+                        "",
+                        "",
+                        "A research lab",
+                        "Aren't you a",
+                        "",
+                        "We Amurta take",
+                    ],
+                }
+            ),
+            target_language = "RU",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "RU",
+        )
+
+        before = output[
+            output.find("Unfortunately, I"):
+            output.find("A research lab")
+        ]
+        after = output[
+            output.find("Aren't you a"):
+            output.find("We Amurta take")
+        ]
+
+        self.assertNotIn("<p></p>", before)
+        self.assertNotIn("<p></p>", after)
+
+    def test_russian_choice_inside_an_optional_table_keeps_its_gap(self) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": [
+                        "Optional Dialogue: Talk to X",
+                        "Choice",
+                        "1. Traveler",
+                        "2. Traveler",
+                    ],
+                    "text": ["", "", "One", "Two"],
+                }
+            ),
+            target_language = "RU",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "RU",
+        )
+
+        between = output[output.find("One"):output.find("Two")]
+
+        self.assertIn("<p></p>", between)
 
     def test_location_is_moved_above_a_leading_description(self) -> None:
         result = quest_format.classify_dialogue(
@@ -1699,7 +1912,8 @@ class FormattingTests(unittest.TestCase):
             target_language = "RU",
         )
 
-        self.assertIn("<em>%s</em>" % header, output)
+        self.assertIn("<p>%s</p>" % header, output)
+        self.assertNotIn("<em>%s</em>" % header, output)
         self.assertNotIn("<strong>%s</strong>" % header, output)
 
     def test_conditional_dialogue_separates_different_speakers(self) -> None:
