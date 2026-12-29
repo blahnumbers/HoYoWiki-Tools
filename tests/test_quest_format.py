@@ -3813,6 +3813,61 @@ class FormattingTests(unittest.TestCase):
             output,
         )
 
+    def test_japanese_travelers_twin_is_not_treated_as_traveler(self) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": [
+                        "Traveler's Twin",
+                        "Traveler",
+                        "旅人",
+                        "Traveler (Girl)",
+                    ],
+                    "text": [
+                        "Twin line",
+                        "Player line",
+                        "Localized line",
+                        "Other line",
+                    ],
+                }
+            ),
+            target_language = "JP",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "JP",
+            traveler_name = "旅人",
+        )
+
+        self.assertIn(
+            '<p><span style="color: rgb(255, 255, 255);">'
+            "<strong>Traveler's Twin: </strong></span></p><p>Twin line</p>",
+            output,
+        )
+        self.assertNotIn(
+            "Traveler's Twin: </strong>Twin line</span>",
+            output,
+        )
+        self.assertIn(
+            '<p><span style="color: rgb(255, 255, 255);">'
+            "<strong>Traveler: </strong>Player line</span></p>",
+            output,
+        )
+        self.assertIn(
+            '<p><span style="color: rgb(255, 255, 255);">'
+            "<strong>旅人: </strong>Localized line</span></p>",
+            output,
+        )
+        self.assertIn(
+            '<p><span style="color: rgb(255, 255, 255);">'
+            "<strong>Traveler (Girl): </strong></span></p><p>Other line</p>",
+            output,
+        )
+
     def test_japanese_choice_branches_share_one_table(self) -> None:
         result = quest_format.classify_dialogue(
             pd.DataFrame(

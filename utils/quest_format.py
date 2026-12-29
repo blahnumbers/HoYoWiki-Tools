@@ -1814,10 +1814,15 @@ def format_dialogue(
                 else:
                     conditional_last_speaker = None
 
-                is_traveler_speaker = is_japanese and (
-                    "Traveler" in header
-                    or (traveler_name and traveler_name in header)
-                )
+                is_traveler_speaker = False
+
+                if is_japanese:
+                    normalized_header = normalize_name(header).casefold()
+                    is_traveler_speaker = normalized_header == "traveler" or bool(
+                        traveler_name
+                        and normalized_header
+                        == normalize_name(traveler_name).casefold()
+                    )
 
                 if is_traveler_speaker and not opened_tags:
                     html_data += """
