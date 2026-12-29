@@ -1980,6 +1980,8 @@ def format_dialogue(
 
                         if _is_parenthetical_row(row):
                             html_data += "<p></p>"
+                elif output_language == "JP":
+                    html_data += "<p>%s</p>" % header
                 else:
                     html_data += "<p><em>%s</em></p>" % header
             case "action":

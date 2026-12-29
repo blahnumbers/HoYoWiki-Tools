@@ -3423,6 +3423,48 @@ class FormattingTests(unittest.TestCase):
         self.assertNotIn("<strong>Bold action</strong>", output)
         self.assertIn("Bold action", output)
 
+    def test_japanese_conditions_and_stage_directions_are_not_italic(
+        self,
+    ) -> None:
+        headings = [
+            "While moving in stealthily",
+            "(Catch up to the thief)",
+            '(Obtain "Blue Key")',
+        ]
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": headings + ["ヤフォダ"],
+                    "text": ["", "", "", "Line"],
+                }
+            ),
+            target_language = "JP",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "JP",
+        )
+
+        for heading in headings:
+            self.assertIn("<p>%s</p>" % heading, output)
+            self.assertNotIn("<em>%s</em>" % heading, output)
+
+        english_result = quest_format.classify_dialogue(
+            pd.DataFrame({"header": ["While moving in stealthily"], "text": [""]}),
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        english_output = quest_format.format_dialogue(english_result.df, "EN")
+        self.assertIn(
+            "<p><em>While moving in stealthily</em></p>",
+            english_output,
+        )
+
     def test_german_gender_pairs_are_converted_male_first(self) -> None:
         result = quest_format.classify_dialogue(
             pd.DataFrame(
