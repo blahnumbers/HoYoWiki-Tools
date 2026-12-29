@@ -6,10 +6,12 @@ lets the page focus on widgets, dialogs and session state.
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import html
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import pandas as pd
 
@@ -158,6 +160,10 @@ GENDER_STEM_MIN_LENGTH = 3
 # Suffixes that start with these characters split inside the stem
 # (``силён/ьна``), so those pairs keep their full forms.
 GENDER_BAD_SUFFIX_STARTS = ("ь", "ъ")
+
+# Minimum character similarity before Japanese male/female variants are
+# merged with shared text outside the parenthesized differences.
+JP_GENDER_MERGE_MIN_SIMILARITY = 0.4
 
 
 @dataclass
@@ -2445,6 +2451,385 @@ def _replace_gender_pairs(text: str, language: str, mode: str) -> str:
     return text
 
 
+@dataclass(frozen=True)
+class _JPToken:
+    surface: str
+    pos: str
+
+    @property
+    def major(self) -> str:
+        return self.pos.split(",")[0]
+
+    @property
+    def sub(self) -> str:
+        parts = self.pos.split(",")
+        return parts[1] if len(parts) > 1 else ""
+
+    @property
+    def is_punctuation(self) -> bool:
+        return self.major == "記号"
+
+    @property
+    def is_bracket(self) -> bool:
+        return (
+            self.is_punctuation
+            and self.sub in {"括弧開", "括弧閉"}
+        )
+
+    @property
+    def is_function(self) -> bool:
+        if self.major in {"助詞", "助動詞", "記号", "空白"}:
+            return True
+
+        if self.major in {"動詞", "名詞"} and self.sub == "非自立":
+            return True
+
+        return False
+
+    @property
+    def is_content(self) -> bool:
+        return not self.is_function
+
+
+@dataclass
+class _JPBlock:
+    kind: str
+    male: list[_JPToken]
+    female: list[_JPToken]
+
+
+_JAPANESE_TOKENIZER = None
+_JAPANESE_TOKENIZER_FAILED = False
+
+
+def _get_japanese_tokenizer():
+    global _JAPANESE_TOKENIZER, _JAPANESE_TOKENIZER_FAILED
+
+    if _JAPANESE_TOKENIZER is not None:
+        return _JAPANESE_TOKENIZER
+
+    if _JAPANESE_TOKENIZER_FAILED:
+        return None
+
+    try:
+        from janome.tokenizer import Tokenizer
+    except ImportError:
+        _JAPANESE_TOKENIZER_FAILED = True
+        return None
+
+    _JAPANESE_TOKENIZER = Tokenizer()
+    return _JAPANESE_TOKENIZER
+
+
+def _jp_tokenize(text: str) -> list[_JPToken] | None:
+    tokenizer = _get_japanese_tokenizer()
+
+    if tokenizer is None:
+        return None
+
+    tokens: list[_JPToken] = []
+
+    for token in tokenizer.tokenize(text):
+        jp_token = _JPToken(token.surface, token.part_of_speech)
+
+        if jp_token.major == "接頭詞":
+            tokens.append(jp_token)
+            continue
+
+        if tokens and tokens[-1].major == "接頭詞":
+            tokens[-1] = _JPToken(
+                tokens[-1].surface + jp_token.surface,
+                jp_token.pos,
+            )
+        else:
+            tokens.append(jp_token)
+
+    return tokens
+
+
+def _jp_join(tokens: list[_JPToken]) -> str:
+    return "".join(token.surface for token in tokens)
+
+
+def _jp_lcs_pairs(
+    male_tokens: list[_JPToken],
+    female_tokens: list[_JPToken],
+) -> list[tuple[int, int]]:
+    """Return matching token index pairs for the longest common subsequence."""
+
+    male_count = len(male_tokens)
+    female_count = len(female_tokens)
+    lengths = [
+        [0] * (female_count + 1)
+        for _ in range(male_count + 1)
+    ]
+
+    for male_index in range(male_count - 1, -1, -1):
+        male_surface = male_tokens[male_index].surface
+
+        for female_index in range(female_count - 1, -1, -1):
+            if male_surface == female_tokens[female_index].surface:
+                lengths[male_index][female_index] = (
+                    1 + lengths[male_index + 1][female_index + 1]
+                )
+            else:
+                lengths[male_index][female_index] = max(
+                    lengths[male_index + 1][female_index],
+                    lengths[male_index][female_index + 1],
+                )
+
+    pairs: list[tuple[int, int]] = []
+    male_index = 0
+    female_index = 0
+
+    while male_index < male_count and female_index < female_count:
+        if (
+            male_tokens[male_index].surface
+            == female_tokens[female_index].surface
+        ):
+            pairs.append((male_index, female_index))
+            male_index += 1
+            female_index += 1
+        elif (
+            lengths[male_index + 1][female_index]
+            >= lengths[male_index][female_index + 1]
+        ):
+            male_index += 1
+        else:
+            female_index += 1
+
+    return pairs
+
+
+def _jp_build_blocks(
+    male_tokens: list[_JPToken],
+    female_tokens: list[_JPToken],
+) -> list[_JPBlock]:
+    pairs = _jp_lcs_pairs(male_tokens, female_tokens)
+    blocks: list[_JPBlock] = []
+    male_index = 0
+    female_index = 0
+
+    for pair_male, pair_female in pairs:
+        if pair_male > male_index or pair_female > female_index:
+            blocks.append(
+                _JPBlock(
+                    "diff",
+                    male_tokens[male_index:pair_male],
+                    female_tokens[female_index:pair_female],
+                )
+            )
+
+        if blocks and blocks[-1].kind == "equal":
+            blocks[-1].male.append(male_tokens[pair_male])
+            blocks[-1].female.append(female_tokens[pair_female])
+        else:
+            blocks.append(
+                _JPBlock(
+                    "equal",
+                    [male_tokens[pair_male]],
+                    [female_tokens[pair_female]],
+                )
+            )
+
+        male_index = pair_male + 1
+        female_index = pair_female + 1
+
+    if male_index < len(male_tokens) or female_index < len(female_tokens):
+        blocks.append(
+            _JPBlock(
+                "diff",
+                male_tokens[male_index:],
+                female_tokens[female_index:],
+            )
+        )
+
+    return blocks
+
+
+def _jp_move_tokens_left(blocks: list[_JPBlock], index: int) -> int:
+    previous = blocks[index - 1] if index > 0 else None
+
+    if previous is None or previous.kind != "equal":
+        return 0
+
+    tokens = previous.male
+    start = len(tokens) - 1
+
+    while start >= 0 and not tokens[start].is_content:
+        start -= 1
+
+    if start < 0:
+        return 0
+
+    while start > 0 and tokens[start - 1].major == "接頭詞":
+        start -= 1
+
+    moved = tokens[start:]
+    previous.male = tokens[:start]
+    previous.female = previous.female[:start]
+    blocks[index].male = list(moved) + blocks[index].male
+    blocks[index].female = list(moved) + blocks[index].female
+    return len(moved)
+
+
+def _jp_move_tokens_right(blocks: list[_JPBlock], index: int) -> int:
+    following = blocks[index + 1] if index + 1 < len(blocks) else None
+
+    if following is None or following.kind != "equal":
+        return 0
+
+    tokens = following.male
+    start = 0
+
+    while start < len(tokens) and not tokens[start].is_content:
+        start += 1
+
+    if start >= len(tokens):
+        return 0
+
+    end = start + 1
+
+    while (
+        end < len(tokens)
+        and tokens[end].is_function
+        and not tokens[end].is_punctuation
+    ):
+        end += 1
+
+    moved = tokens[:end]
+    following.male = tokens[end:]
+    following.female = following.female[end:]
+    blocks[index].male = blocks[index].male + list(moved)
+    blocks[index].female = blocks[index].female + list(moved)
+    return len(moved)
+
+
+def _jp_absorb_punctuation(blocks: list[_JPBlock], index: int) -> None:
+    following = blocks[index + 1] if index + 1 < len(blocks) else None
+
+    if following is None or following.kind != "equal":
+        return
+
+    tokens = following.male
+    end = 0
+
+    while (
+        end < len(tokens)
+        and tokens[end].is_punctuation
+        and not tokens[end].is_bracket
+    ):
+        end += 1
+
+    if end == 0:
+        return
+
+    moved = tokens[:end]
+    following.male = tokens[end:]
+    following.female = following.female[end:]
+    blocks[index].male = blocks[index].male + list(moved)
+    blocks[index].female = blocks[index].female + list(moved)
+
+
+def _jp_cleanup_blocks(blocks: list[_JPBlock]) -> list[_JPBlock]:
+    cleaned: list[_JPBlock] = []
+
+    for block in blocks:
+        if block.kind == "equal":
+            if block.male:
+                cleaned.append(block)
+            continue
+
+        if cleaned and cleaned[-1].kind == "diff":
+            cleaned[-1].male.extend(block.male)
+            cleaned[-1].female.extend(block.female)
+        else:
+            cleaned.append(block)
+
+    return cleaned
+
+
+@lru_cache(maxsize = 512)
+def _merge_japanese_gender_variants(
+    male: str,
+    female: str,
+    female_first: bool,
+) -> str | None:
+    """Merge common Japanese text and keep only differing parts in parens."""
+
+    if any(character in male + female for character in "{}<>"):
+        return None
+
+    if not male or not female:
+        return None
+
+    if (
+        difflib.SequenceMatcher(
+            None,
+            male,
+            female,
+            autojunk = False,
+        ).ratio()
+        < JP_GENDER_MERGE_MIN_SIMILARITY
+    ):
+        return None
+
+    male_tokens = _jp_tokenize(male)
+    female_tokens = _jp_tokenize(female)
+
+    if not male_tokens or not female_tokens:
+        return None
+
+    blocks = _jp_build_blocks(male_tokens, female_tokens)
+
+    for index, block in enumerate(blocks):
+        if block.kind != "diff":
+            continue
+
+        empty_side = not block.male or not block.female
+        function_only = (
+            bool(block.male)
+            and bool(block.female)
+            and all(token.is_function for token in block.male)
+            and all(token.is_function for token in block.female)
+        )
+
+        if empty_side or function_only:
+            if _jp_move_tokens_left(blocks, index) == 0:
+                _jp_move_tokens_right(blocks, index)
+
+        _jp_absorb_punctuation(blocks, index)
+
+        if not block.male or not block.female:
+            return None
+
+    blocks = _jp_cleanup_blocks(blocks)
+
+    if (
+        "".join(_jp_join(block.male) for block in blocks) != male
+        or "".join(_jp_join(block.female) for block in blocks) != female
+    ):
+        return None
+
+    output: list[str] = []
+
+    for block in blocks:
+        if block.kind == "equal":
+            output.append(_jp_join(block.male))
+        elif female_first:
+            output.append(
+                "(♀%s ♂%s)"
+                % (_jp_join(block.female), _jp_join(block.male))
+            )
+        else:
+            output.append(
+                "(♂%s ♀%s)"
+                % (_jp_join(block.male), _jp_join(block.female))
+            )
+
+    return "".join(output)
+
+
 def _format_gender_pair(
     male: str,
     female: str,
@@ -2460,6 +2845,15 @@ def _format_gender_pair(
     if language == "JP":
         # Japanese gendered words are prefixes to the rest of the phrase, so
         # they are written with explicit symbols instead of a slash.
+        merged = _merge_japanese_gender_variants(
+            male,
+            female,
+            mode == GENDER_MODE_FEMALE_FIRST,
+        )
+
+        if merged is not None:
+            return merged
+
         if mode == GENDER_MODE_FEMALE_FIRST:
             return "(♀%s ♂%s)" % (female, male)
 

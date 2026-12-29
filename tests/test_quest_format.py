@@ -3976,6 +3976,271 @@ class FormattingTests(unittest.TestCase):
 
         self.assertIn("(♀私 ♂俺)たち", reversed_output)
 
+    def test_japanese_gender_pair_merges_forms_of_address(self) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": ["Paimon"],
+                    "text": [
+                        "{M#それは君にとって、何を意味するの？}"
+                        "{F#それはあなたにとって、何を意味するの？}"
+                    ],
+                }
+            ),
+            target_language = "JP",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "JP",
+        )
+
+        self.assertIn(
+            "それは(♂君 ♀あなた)にとって、何を意味するの？",
+            output,
+        )
+
+        reversed_output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "JP",
+            gender_mode = "F/M",
+        )
+
+        self.assertIn(
+            "それは(♀あなた ♂君)にとって、何を意味するの？",
+            reversed_output,
+        )
+
+    def test_japanese_gender_pair_merges_multiple_differences(self) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": ["Paimon"],
+                    "text": [
+                        "{M#俺も妹を見つけたい…}"
+                        "{F#私もお兄ちゃんを見つけたい…}"
+                    ],
+                }
+            ),
+            target_language = "JP",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "JP",
+        )
+
+        self.assertIn(
+            "(♂俺 ♀私)も(♂妹 ♀お兄ちゃん)を見つけたい…",
+            output,
+        )
+
+    def test_japanese_gender_pair_merges_sentence_endings(self) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": ["Paimon"],
+                    "text": [
+                        "{M#さっきの一撃、さすがだね。}"
+                        "{F#さっきの一撃、さすがだったよ。}"
+                    ],
+                }
+            ),
+            target_language = "JP",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "JP",
+        )
+
+        self.assertIn(
+            "さっきの一撃、(♂さすがだね。 ♀さすがだったよ。)",
+            output,
+        )
+
+    def test_japanese_gender_pair_merges_additional_words(self) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": ["Paimon"],
+                    "text": [
+                        "{M#あれを持ってきて。}"
+                        "{F#あれを持ってきてくれ。}"
+                    ],
+                }
+            ),
+            target_language = "JP",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "JP",
+        )
+
+        self.assertIn(
+            "あれを(♂持ってきて。 ♀持ってきてくれ。)",
+            output,
+        )
+
+    def test_japanese_gender_pair_merges_multiple_name_changes(self) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": ["Paimon"],
+                    "text": [
+                        "{M#私だってお兄ちゃんを抱きしめてた}"
+                        "{F#俺だって蛍を抱きしめてた}"
+                    ],
+                }
+            ),
+            target_language = "JP",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "JP",
+        )
+
+        self.assertIn(
+            "(♂私 ♀俺)だって(♂お兄ちゃん ♀蛍)を抱きしめてた",
+            output,
+        )
+
+    def test_japanese_gender_pair_keeps_honorific_prefix_with_the_name(self) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": ["Paimon"],
+                    "text": [
+                        "{M#お兄ちゃんと行く}{F#お姉ちゃんと行く}"
+                    ],
+                }
+            ),
+            target_language = "JP",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "JP",
+        )
+
+        self.assertIn(
+            "(♂お兄ちゃん ♀お姉ちゃん)と行く",
+            output,
+        )
+
+    def test_japanese_gender_pair_keeps_enclosing_brackets_outside(self) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": ["Paimon"],
+                    "text": [
+                        "{M#（お兄ちゃん）}{F#（蛍）}"
+                    ],
+                }
+            ),
+            target_language = "JP",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "JP",
+        )
+
+        self.assertIn("（(♂お兄ちゃん ♀蛍)）", output)
+
+    def test_japanese_gender_pair_merge_is_used_for_variable_defaults(
+        self,
+    ) -> None:
+        token = "{M#それは君にとって、何を意味するの？}{F#それはあなたにとって、何を意味するの？}"
+        result = quest_format.classify_dialogue(
+            pd.DataFrame({"header": ["Paimon"], "text": [token]}),
+            target_language = "JP",
+            prompt_variables = True,
+            prompt_headers = False,
+        )
+
+        self.assertEqual(
+            result.defaults["variables"][token],
+            "それは(♂君 ♀あなた)にとって、何を意味するの？",
+        )
+
+    def test_japanese_gender_pair_falls_back_for_different_lines(self) -> None:
+        male = (
+            "そっか…へへっ、何しろあんなことがあったんだし、"
+            "多少なりとも成長しとかないとね。"
+        )
+        female = "そ、そう…？てっきり、今のあたしの格好をからかわれるかと…"
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": ["Paimon"],
+                    "text": ["{M#%s}{F#%s}" % (male, female)],
+                }
+            ),
+            target_language = "JP",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "JP",
+        )
+
+        self.assertIn("(♂%s ♀%s)" % (male, female), output)
+
+    def test_japanese_gender_pair_with_markup_keeps_whole_variants(self) -> None:
+        result = quest_format.classify_dialogue(
+            pd.DataFrame(
+                {
+                    "header": ["Paimon"],
+                    "text": [
+                        "{M#<color=#FF0000>俺</color>だ}{F#<color=#FF0000>私</color>だ}"
+                    ],
+                }
+            ),
+            target_language = "JP",
+            prompt_variables = False,
+            prompt_headers = False,
+        )
+
+        output = quest_format.format_dialogue(
+            result.df,
+            "RU",
+            target_language = "JP",
+        )
+
+        self.assertIn(
+            "(♂<span style=\"color: rgb(255, 0, 0);\">俺</span>だ "
+            "♀<span style=\"color: rgb(255, 0, 0);\">私</span>だ)",
+            output,
+        )
+
     def test_japanese_nickname_uses_the_player_name_placeholder(self) -> None:
         result = quest_format.classify_dialogue(
             pd.DataFrame({"header": ["Paimon"], "text": ["{NICKNAME}、こんにちは"]}),
